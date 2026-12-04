@@ -39,13 +39,20 @@
         "expo-image-picker",
         {
           "photosPermission": "KatNotes adds photos you pick to your notes.",
-          "cameraPermission": "KatNotes adds photos you take to your notes."
+          "cameraPermission": "KatNotes adds photos you take to your notes.",
+          "microphonePermission": false
         }
       ]
     ],
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
-    }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "8fe2c2e0-a6df-4ba1-a64a-4b1e700cdfc5"
+      }
+    },
+    "owner": "devinthemtn"
   }
 }
