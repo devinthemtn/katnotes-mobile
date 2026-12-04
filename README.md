@@ -1,56 +1,128 @@
-# Welcome to your Expo app 👋
+# KatNotes mobile
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+An Android companion to [katnotes](../katnotes) (the Go CLI/TUI/GUI). It reads
+and writes the same Markdown notes, the same way, and syncs through the GitHub
+repo that `katnotes sync` already pushes to.
 
-## Get started
+- **Pages and journal:** `pages/<slug>.md` and `journal/YYYY-MM-DD.md`, with a
+  **Today** button that creates the entry from the journal template.
+- **Search, tags and pins:** search over titles, tags and text; tag filter
+  chips; pinned notes listed first.
+- **Editor:** raw Markdown with a toolbar (heading, bold, italic, task, link,
+  image, date, `{due:}`), continuation of lists and tasks on Enter, and a
+  `[[` picker that writes real `[Title](../pages/id.md)` links.
+- **Preview:** rendered with the desktop's own code (copied into
+  `src/katnotes/`):
+  - task checkboxes you can tap, which stamp `done:<date>`;
+  - `{due:… pri:…}` chips;
+  - `> [!NOTE]` callouts;
+  - `{{highlights}}`;
+  - `@tags`;
+  - note links, which show missing notes dimmed;
+  - images from `assets/`.
+- **Images:** add from the photo library or the camera into `assets/`. Names
+  are slugified like the desktop's, and identical files are reused.
+- **Offline first:** the phone keeps a full copy and syncs when it can.
 
-1. Install dependencies
+## Run it
 
-   ```bash
-   npm install
-   ```
+You need Node 22.18+ (24 recommended) and **Expo Go for SDK 58** on the phone.
 
-2. Start the app
-
-   ```bash
-   npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
-
-```bash
-npm run reset-project
+```sh
+npm install
+npm start          # scan the QR code with Expo Go
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+To build an installable APK later, use `npx eas-cli@latest build -p android
+--profile preview`. That needs an EAS account and an `eas.json`.
 
-### Other setup steps
+## Connect your notes repo
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+1. Create a **fine-grained personal access token** at
+   GitHub → Settings → Developer settings → Fine-grained tokens:
+   - Repository access: *Only select repositories* → your notes repo
+   - Permissions: *Contents* → **Read and write**
+2. In the app, open ⚙ and enter the repo as `owner/name`, the branch (`main`)
+   and the token, then Save. The app checks that the token can push.
 
-## Learn more
+The token is kept in the Android Keystore through `expo-secure-store`.
 
-To learn more about developing your project with Expo, look at the following resources:
+On the desktop, keep using `katnotes sync` (`git pull --rebase` + push). The
+phone's commits are named `katnotes-mobile sync <date time>`.
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+## How sync works
 
-## Join the community
+`src/storage/sync.ts` does a three-way comparison per file. It compares:
 
-Join our community of developers creating universal apps.
+- the file's git blob sha at the last sync;
+- whether the phone changed the file since then;
+- the remote sha now.
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+Only `pages/*.md`, `journal/<date>.md` and `assets/*` are synced. Every other
+file in the repo is left alone.
+
+| phone | remote | result |
+|---|---|---|
+| unchanged | changed | download (or delete) |
+| changed | unchanged | upload (all uploads go up as **one commit**) |
+| changed | changed, same content | nothing |
+| changed | changed | **conflict**: the remote version takes the file's place; the phone's version is saved as `pages/<id>-conflict-<time>.md` and listed under **Sync**, with *Use mine*, *Use theirs* and *Keep both* |
+| deleted | changed | the remote version comes back |
+
+If someone pushes while the phone is committing, the ref update fails as "not
+a fast-forward" and the sync runs again.
+
+Sync runs at these times:
+
+- on start;
+- when the app returns to the foreground;
+- when it goes to the background with unsynced edits;
+- 20 s after an edit;
+- on pull-to-refresh.
+
+## Format compatibility
+
+`src/core/note.ts` and `src/core/yamlv3.ts` port the desktop's frontmatter
+handling, including yaml.v3's quoting rules. Saving a note on the phone gives
+exactly the bytes katnotes would write:
+
+- the same key order;
+- the same quoting;
+- the original UTC offsets kept for `created`;
+- `contains_task` and `kattasks` kept up to date.
+
+`test/golden/main.go` runs the **real katnotes Go code** over
+`test/fixtures/in` and writes `test/fixtures/out`. The tests then require the
+TypeScript output to match it byte for byte.
+
+```sh
+npm test            # node --test, no Jest needed
+npm run typecheck
+npx expo lint
+npm run golden      # regenerate fixtures from ../katnotes (needs Go)
+```
+
+## Layout
+
+```
+src/app/            screens (expo-router): list, note/[kind]/[id], settings, sync
+src/core/           pure TS ports of katnotes' notes package, plus byte helpers
+src/katnotes/       files copied unchanged from katnotes-gui/frontend/src (see its README)
+src/render/         Markdown → HTML preview page (CSP-locked WebView)
+src/storage/        Vault (local mirror + index), sync engine, GitHub backend, expo FS
+src/ui/             context, editor operations, preview component, theme
+test/               golden, sync, GitHub API, render and editor tests
+```
+
+## Not yet
+
+- **Other backends:** a local folder through Storage Access Framework (for
+  Syncthing, FolderSync and the like) and Google Drive. Each one is a new
+  `Backend` in `src/storage/`.
+- **Renaming pages.** The desktop rewrites links in other notes when a page
+  is renamed; this app doesn't do that yet.
+- **Custom callouts.** Types from the desktop's `config.toml` aren't read,
+  because the config isn't in the notes repo. The five GitHub callout types
+  work.
+- **katTasks linking.** `{kt:new}` tasks get their id the next time the
+  desktop saves the note.
