@@ -33,8 +33,24 @@ npm install
 npm start          # scan the QR code with Expo Go
 ```
 
-To build an installable APK later, use `npx eas-cli@latest build -p android
---profile preview`. That needs an EAS account and an `eas.json`.
+### Build an APK
+
+`eas.json` has two profiles:
+
+- `preview` builds an installable **APK**;
+- `production` builds an AAB for the Play Store, raising the version code
+  each time.
+
+```sh
+npx eas-cli@latest login                               # once; needs a free expo.dev account
+npx eas-cli@latest build -p android --profile preview
+```
+
+The first build asks to link the project, which adds
+`extra.eas.projectId` to `app.json`, and to generate an Android keystore
+(let EAS manage it). The build runs on Expo's servers. When it finishes,
+download the APK from the link it prints and install it on the phone; you
+may need to allow installing from unknown sources.
 
 ## Connect your notes repo
 
