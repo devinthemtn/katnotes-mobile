@@ -17,7 +17,10 @@
       "predictiveBackGestureEnabled": false,
       "package": "com.devinthemtn.katnotes",
       "softwareKeyboardLayoutMode": "resize",
-      "versionCode": 3
+      "versionCode": 3,
+      "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW"
+      ]
     },
     "web": {
       "favicon": "./assets/images/favicon.png"
