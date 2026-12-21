@@ -9,6 +9,9 @@ import { useVault } from '@/ui/VaultContext';
 import { NewPageDialog } from '@/ui/NewPageDialog';
 
 export default function NoteList() {
+  'use no memo';
+  // The vault is mutated in place, so React Compiler would cache reads from it
+  // forever (it drops the `version` dependency). Re-render normally instead.
   const t = useTheme();
   const { vault, ready, version, status, sync, canSync } = useVault();
   const [kind, setKind] = useState<Kind>('page');

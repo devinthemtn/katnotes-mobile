@@ -12,6 +12,9 @@ import { useVault } from '@/ui/VaultContext';
 const TOKEN_HELP = 'https://github.com/settings/personal-access-tokens/new';
 
 export default function SettingsScreen() {
+  'use no memo';
+  // The vault is mutated in place, so React Compiler would cache reads from it
+  // forever (it drops the `version` dependency). Re-render normally instead.
   const t = useTheme();
   const { settings, hasToken, updateSettings, resetLocal, vault, sync } = useVault();
   const g = settings.github;
