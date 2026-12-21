@@ -1,0 +1,14 @@
+KatNotes keeps your pages and daily journal as plain Markdown files. It is the Android companion to the KatNotes desktop app and writes notes in exactly the same format.
+
+Features:
+
+* Pages and a daily journal, with a Today button
+* Search across titles, tags and text; filter by tag; pin notes
+* Markdown editor with a toolbar, list continuation and a [[ link picker
+* Rendered preview with checkable tasks, due dates, callouts and highlights
+* Add images from your photos or camera
+* Works offline: all notes are kept on the phone
+
+Sync is optional. To use it, connect a GitHub repository that holds your notes, using an access token you create. The app only talks to GitHub, and only once you set that up. If a note changed in both places, both versions are kept for you to compare.
+
+No accounts, ads or tracking.

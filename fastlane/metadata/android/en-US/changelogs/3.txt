@@ -1,0 +1,2 @@
+* Fixed: the note list now updates as soon as you save a note
+* New KatNotes icon and splash screen

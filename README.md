@@ -1,6 +1,6 @@
 # KatNotes mobile
 
-An Android companion to [katnotes](../katnotes) (the Go CLI/TUI/GUI). It reads
+An Android companion to [katnotes](https://github.com/devinthemtn/katnotes) (the Go CLI/TUI/GUI). It reads
 and writes the same Markdown notes, the same way, and syncs through the GitHub
 repo that `katnotes sync` already pushes to.
 
@@ -38,8 +38,12 @@ npm start          # scan the QR code with Expo Go
 `eas.json` has two profiles:
 
 - `preview` builds an installable **APK**;
-- `production` builds an AAB for the Play Store, raising the version code
-  each time.
+- `production` builds an AAB for the Play Store.
+
+The version and version code live in `app.json`. Raise **both** for every
+release, and describe the change in
+`fastlane/metadata/android/en-US/changelogs/<versionCode>.txt`. Tag the
+release commit `v<version>`.
 
 ```sh
 npx eas-cli@latest login                               # once; needs a free expo.dev account
@@ -118,6 +122,16 @@ npx expo lint
 npm run golden      # regenerate fixtures from ../katnotes (needs Go)
 ```
 
+## F-Droid builds
+
+F-Droid only accepts apps built from source, so:
+
+- `package.json` sets `expo.autolinking.android.buildFromSource`, which
+  compiles the Expo modules instead of linking their prebuilt AARs;
+- `plugins/withFdroid.js` keeps Google's encrypted dependency list out of the
+  APK;
+- the store text and pictures are in `fastlane/metadata/android/`.
+
 ## Layout
 
 ```
@@ -142,3 +156,8 @@ test/               golden, sync, GitHub API, render and editor tests
   work.
 - **katTasks linking.** `{kt:new}` tasks get their id the next time the
   desktop saves the note.
+
+## Licence
+
+MIT, see [LICENSE](LICENSE). Parts come from the Expo app template, see
+[THIRD_PARTY.md](THIRD_PARTY.md).
