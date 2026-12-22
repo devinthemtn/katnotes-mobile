@@ -1,6 +1,6 @@
 // The vault: the local mirror of the notes folder, its in-memory note index
 // and the per-file sync state. Screens go through here; sync.ts updates it.
-import { gitBlobSha, utf8Decode, utf8Encode } from '../core/bytes.ts';
+import { utf8Decode, utf8Encode } from '../core/bytes.ts';
 import {
   isPinned,
   journalId,
@@ -19,6 +19,7 @@ import {
   type Note,
   DEFAULT_JOURNAL,
 } from '../core/note.ts';
+import { hashForRemote } from './hash.ts';
 import { emptyState, type LocalFS, type StateStore, type SyncState } from './types.ts';
 
 export const ASSETS_DIR = 'assets';
@@ -210,13 +211,14 @@ export class Vault {
     if (slug === 'untitled') slug = 'pasted-' + stamp(new Date());
 
     const files = (await this.fs.list()).filter((p) => p.startsWith(ASSETS_DIR + '/'));
-    const sha = gitBlobSha(data);
+    const hashOf = hashForRemote(this.state.remote);
+    const hash = hashOf(data);
     for (const p of files) {
       const known = this.state.files[p];
-      if (known && !known.dirty && known.base === sha) return p;
+      if (known && !known.dirty && known.base === hash) return p;
       if (!known || known.dirty) {
         const other = await this.fs.read(p);
-        if (other && other.length === data.length && gitBlobSha(other) === sha) return p;
+        if (other && other.length === data.length && hashOf(other) === hash) return p;
       }
     }
     const taken = new Set(files);

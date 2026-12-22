@@ -70,6 +70,39 @@ The token is kept in the Android Keystore through `expo-secure-store`.
 On the desktop, keep using `katnotes sync` (`git pull --rebase` + push). The
 phone's commits are named `katnotes-mobile sync <date time>`.
 
+## Sign in to OneDrive or Google Drive
+
+> Work in progress: signing in works through the steps below, but choosing a
+> folder and syncing with it are not built yet.
+
+You use an app registration of your own, so there is no shared KatNotes ID.
+Enter its client ID under ⚙ → **OneDrive** or **Google Drive**. The browser
+hands the sign-in back through a page on the phone itself (`127.0.0.1`), which
+needs an APK build. In Expo Go the browser ends on a page that can't be
+reached; copy its address into the app instead.
+
+**OneDrive**, in the [Microsoft Entra admin center](https://entra.microsoft.com)
+under *App registrations → New registration*:
+
+1. Supported accounts: any organization **and personal Microsoft accounts**.
+2. Redirect URI: *Public client/native (mobile & desktop)*, `http://localhost`.
+3. Copy the *Application (client) ID*. No secret is needed.
+
+Microsoft's guide lists an Azure account with a subscription and a tenant as
+prerequisites for registering an app.
+
+**Google Drive**, in the [Google Cloud console](https://console.cloud.google.com):
+
+1. Create a project and enable the **Google Drive API** in it.
+2. Set up the OAuth consent screen. Publish it (*In production*) or use the
+   Personal mode: while it is in *Testing*, sign-ins stop working after 7 days.
+3. Create an OAuth client of type **Desktop app**, not Android. Copy its
+   client ID and client secret.
+
+The app asks for access to all your Drive files, because the narrower
+permission would hide notes the computer uploads. Google may warn that the app
+is unverified; it is your own registration.
+
 ## How sync works
 
 `src/storage/sync.ts` does a three-way comparison per file. It compares:

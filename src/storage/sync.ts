@@ -12,10 +12,13 @@
 //                           copy, listed on the Sync screen
 //   deleted on the phone but changed remotely: the remote version comes back
 //
-// Uploads go up as one commit. If the remote moved in the meantime, the
-// whole pass runs again.
-import { gitBlobSha, utf8Decode, utf8Encode } from '../core/bytes.ts';
+// If the remote moved during the upload, the whole pass runs again.
+//
+// The hashes belong to one remote. When the app is pointed at another one,
+// adoptRemote forgets them and nothing is deleted on either side.
+import { utf8Decode, utf8Encode } from '../core/bytes.ts';
 import { notePath, parseNote, pathToNote, saveNote } from '../core/note.ts';
+import { hashForRemote } from './hash.ts';
 import { HeadMovedError, type Backend, type Change, type RemoteTree } from './types.ts';
 import { fileStamp, isSyncedPath, type Vault } from './vault.ts';
 
@@ -34,6 +37,9 @@ export type SyncOptions = {
 };
 
 const MAX_ATTEMPTS = 3;
+// A remote with no notes at all, when at least this many were synced, looks
+// like a moved or emptied folder rather than someone deleting every note.
+const VANISHED_MIN = 5;
 
 export function commitMessage(now: Date): string {
   const p = (n: number) => String(n).padStart(2, '0');
@@ -42,6 +48,7 @@ export function commitMessage(now: Date): string {
 
 export async function syncVault(vault: Vault, backend: Backend, opts: SyncOptions = {}): Promise<SyncResult> {
   const result: SyncResult = { downloaded: 0, deleted: 0, uploaded: 0, conflicts: [] };
+  await adoptRemote(vault, backend.id);
   for (let attempt = 1; ; attempt++) {
     try {
       await syncOnce(vault, backend, opts, result);
@@ -56,15 +63,47 @@ export async function syncVault(vault: Vault, backend: Backend, opts: SyncOption
   }
 }
 
+// Make the sync state belong to this remote. After a switch every local file
+// counts as changed and never synced: files that are the same there settle by
+// themselves, files that differ become conflicts, and the rest are uploaded.
+async function adoptRemote(vault: Vault, id: string) {
+  const st = vault.state;
+  if (st.remote === id) return;
+  // State saved before remotes had ids is always from GitHub.
+  const legacy = st.remote === undefined && Object.values(st.files).some((f) => f.base !== null);
+  if (!(legacy && id.startsWith('github:'))) {
+    const local = await vault.fs.list();
+    // No awaits from here on, so an edit can't slip in between.
+    const files: typeof st.files = {};
+    for (const p of local) {
+      if (isSyncedPath(p)) files[p] = { base: null, dirty: true, rev: (st.files[p]?.rev ?? 0) + 1 };
+    }
+    // Written while listing: keep it.
+    for (const [p, f] of Object.entries(st.files)) {
+      if (f.dirty && !files[p]) files[p] = { base: null, dirty: true, rev: f.rev };
+    }
+    st.files = files;
+    st.head = null;
+  }
+  st.remote = id;
+  await vault.persist();
+}
+
 async function syncOnce(vault: Vault, backend: Backend, opts: SyncOptions, result: SyncResult) {
   const now = opts.now ?? (() => new Date());
   const progress = opts.onProgress ?? (() => {});
   const fs = vault.fs;
   const st = vault.state;
+  const hashOf = hashForRemote(backend.id);
 
   progress('Checking for changes…');
   const tree: RemoteTree = await backend.fetchTree();
   const remotePaths = [...tree.files.keys()].filter(isSyncedPath);
+  if (remotePaths.length === 0 && Object.values(st.files).filter((f) => f.base !== null).length >= VANISHED_MIN) {
+    throw new Error(
+      'The remote has no notes any more, so nothing was deleted on this phone. Check that the right folder or repository is chosen in Settings.',
+    );
+  }
   const paths = new Set([...Object.keys(st.files), ...remotePaths]);
 
   const downloads: { path: string; hash: string; rev: number }[] = [];
@@ -84,7 +123,7 @@ async function syncOnce(vault: Vault, backend: Backend, opts: SyncOptions, resul
     }
     if (remote === base) continue; // uploaded below
     const local = await fs.read(path);
-    const localHash = local ? gitBlobSha(local) : null;
+    const localHash = local ? hashOf(local) : null;
     if (localHash === remote) {
       // Both sides made the same change (or both deleted it).
       if (remote === null) delete st.files[path];
@@ -146,7 +185,7 @@ async function syncOnce(vault: Vault, backend: Backend, opts: SyncOptions, resul
   if (changed.length) vault.emit();
   await vault.persist();
 
-  // Upload everything still dirty, as one commit.
+  // Upload everything still dirty.
   const pending = Object.entries(st.files).filter(([p, f]) => f.dirty && isSyncedPath(p));
   if (pending.length) {
     progress(`Uploading ${pending.length} file${pending.length === 1 ? '' : 's'}…`);
@@ -163,19 +202,23 @@ async function syncOnce(vault: Vault, backend: Backend, opts: SyncOptions, resul
     }
     if (changes.length) {
       const msg = (opts.message ?? commitMessage)(now());
-      const { head, hashes } = await backend.commit(tree, changes, msg);
-      for (const ch of changes) {
-        const f = st.files[ch.path];
-        const hash = hashes.get(ch.path) ?? null;
-        if (!f || f.rev !== revs.get(ch.path)) {
+      const left = new Map(changes.map((c) => [c.path, c]));
+      const uploaded = (path: string, hash: string | null) => {
+        const ch = left.get(path);
+        if (!ch) return;
+        left.delete(path);
+        const f = st.files[path];
+        if (!f || f.rev !== revs.get(path)) {
           // Edited again while uploading: still dirty, against the new base.
           if (f) f.base = hash;
-          continue;
+          return;
         }
-        if (ch.data === null) delete st.files[ch.path];
-        else st.files[ch.path] = { base: hash, dirty: false, rev: f.rev };
+        if (ch.data === null) delete st.files[path];
+        else st.files[path] = { base: hash, dirty: false, rev: f.rev };
         result.uploaded++;
-      }
+      };
+      const { head, hashes } = await backend.commit(tree, changes, msg, uploaded);
+      for (const path of [...left.keys()]) uploaded(path, hashes.get(path) ?? null);
       st.head = head;
     }
   } else {

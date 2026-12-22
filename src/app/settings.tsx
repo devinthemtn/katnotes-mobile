@@ -1,13 +1,21 @@
-// Connect the GitHub repo the desktop syncs to, and the journal options
+// Connect the GitHub repo the desktop syncs to or sign in to a cloud drive, and the journal options
 // that match the desktop's config.toml.
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput } from 'react-native';
+import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { goFormatDate } from '@/core/note';
 import { GitHubBackend, parseRepo } from '@/storage/github';
 import type { Settings } from '@/storage/settings';
+import { CloudSection } from '@/ui/CloudSection';
 import { useTheme } from '@/ui/theme';
 import { useVault } from '@/ui/VaultContext';
+
+type Service = 'github' | 'onedrive' | 'googledrive';
+const SERVICES: { id: Service; label: string }[] = [
+  { id: 'github', label: 'GitHub' },
+  { id: 'onedrive', label: 'OneDrive' },
+  { id: 'googledrive', label: 'Google Drive' },
+];
 
 const TOKEN_HELP = 'https://github.com/settings/personal-access-tokens/new';
 
@@ -18,6 +26,7 @@ export default function SettingsScreen() {
   const t = useTheme();
   const { settings, hasToken, updateSettings, resetLocal, vault, sync } = useVault();
   const g = settings.github;
+  const [service, setService] = useState<Service>('github');
   const [repo, setRepo] = useState(g.owner && g.repo ? `${g.owner}/${g.repo}` : '');
   const [branch, setBranch] = useState(g.branch || 'main');
   const [token, setToken] = useState('');
@@ -33,6 +42,7 @@ export default function SettingsScreen() {
       return null;
     }
     return {
+      ...settings,
       backend: r ? 'github' : 'none',
       github: { owner: r?.owner ?? '', repo: r?.repo ?? '', branch: branch.trim() || 'main' },
       journal: { dateFormat: dateFormat.trim() || '2006-01-02', template },
@@ -97,21 +107,39 @@ export default function SettingsScreen() {
 
   return (
     <ScrollView style={{ backgroundColor: t.bg }} contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
-      <Text style={[styles.section, { color: t.text }]}>GitHub sync</Text>
-      <Text style={{ color: t.muted }}>
-        The repo your desktop pushes ~/KatNotes to with `katnotes sync`. The phone keeps a full copy and commits its changes there.
-      </Text>
-      <Label text="Repository" />
-      <TextInput value={repo} onChangeText={setRepo} placeholder="owner/katnotes-notes" placeholderTextColor={t.muted} autoCapitalize="none" autoCorrect={false} style={input} />
-      <Label text="Branch" />
-      <TextInput value={branch} onChangeText={setBranch} placeholder="main" placeholderTextColor={t.muted} autoCapitalize="none" autoCorrect={false} style={input} />
-      <Label text={hasToken ? 'Token (saved; type to replace)' : 'Token'} />
-      <TextInput value={token} onChangeText={setToken} placeholder="github_pat_…" placeholderTextColor={t.muted} autoCapitalize="none" autoCorrect={false} secureTextEntry style={input} />
-      <Pressable onPress={() => void Linking.openURL(TOKEN_HELP)}>
-        <Text style={{ color: t.accent }}>
-          Create a fine-grained token: only this repository, permission Contents → Read and write.
-        </Text>
-      </Pressable>
+      <Text style={[styles.section, { color: t.text }]}>Sync</Text>
+      <View style={styles.tabs}>
+        {SERVICES.map((s) => (
+          <Pressable
+            key={s.id}
+            onPress={() => setService(s.id)}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: service === s.id }}
+            style={[styles.tab, { borderColor: service === s.id ? t.accent : t.border, backgroundColor: t.panel }]}
+          >
+            <Text style={{ color: service === s.id ? t.accent : t.muted, fontWeight: '600' }}>{s.label}</Text>
+          </Pressable>
+        ))}
+      </View>
+      {service !== 'github' && <CloudSection key={service} kind={service} />}
+      {service === 'github' && (
+        <>
+          <Text style={{ color: t.muted }}>
+            The repo your desktop pushes ~/KatNotes to with `katnotes sync`. The phone keeps a full copy and commits its changes there.
+          </Text>
+          <Label text="Repository" />
+          <TextInput value={repo} onChangeText={setRepo} placeholder="owner/katnotes-notes" placeholderTextColor={t.muted} autoCapitalize="none" autoCorrect={false} style={input} />
+          <Label text="Branch" />
+          <TextInput value={branch} onChangeText={setBranch} placeholder="main" placeholderTextColor={t.muted} autoCapitalize="none" autoCorrect={false} style={input} />
+          <Label text={hasToken ? 'Token (saved; type to replace)' : 'Token'} />
+          <TextInput value={token} onChangeText={setToken} placeholder="github_pat_…" placeholderTextColor={t.muted} autoCapitalize="none" autoCorrect={false} secureTextEntry style={input} />
+          <Pressable onPress={() => void Linking.openURL(TOKEN_HELP)}>
+            <Text style={{ color: t.accent }}>
+              Create a fine-grained token: only this repository, permission Contents → Read and write.
+            </Text>
+          </Pressable>
+        </>
+      )}
 
       <Text style={[styles.section, { color: t.text }]}>Journal</Text>
       <Text style={{ color: t.muted }}>Match date_format and journal_template from the desktop&apos;s config.toml.</Text>
@@ -144,6 +172,8 @@ function Label({ text }: { text: string }) {
 const styles = StyleSheet.create({
   page: { padding: 16, paddingBottom: 48, gap: 4 },
   section: { fontSize: 18, fontWeight: '700', marginTop: 20, marginBottom: 4 },
+  tabs: { flexDirection: 'row', gap: 8, marginBottom: 8 },
+  tab: { flex: 1, borderWidth: 1, borderRadius: 8, paddingVertical: 8, alignItems: 'center' },
   label: { marginTop: 10, fontSize: 13 },
   input: { borderWidth: 1, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8, fontSize: 16 },
   primary: { marginTop: 16, borderRadius: 8, paddingVertical: 12, alignItems: 'center' },

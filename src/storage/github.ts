@@ -26,6 +26,7 @@ export class GitHubError extends Error {
 const API = 'https://api.github.com';
 
 export class GitHubBackend implements Backend {
+  readonly id: string;
   readonly label: string;
   private cfg: GitHubConfig;
   private fetch: Fetch;
@@ -33,6 +34,7 @@ export class GitHubBackend implements Backend {
   constructor(cfg: GitHubConfig, fetchImpl: Fetch = fetch) {
     this.cfg = cfg;
     this.fetch = fetchImpl;
+    this.id = `github:${cfg.owner}/${cfg.repo}@${cfg.branch}`;
     this.label = `${cfg.owner}/${cfg.repo} (${cfg.branch})`;
   }
 

@@ -1,6 +1,7 @@
 // In-memory stand-ins for the phone's file system and a git remote.
-import { gitBlobSha, utf8Decode, utf8Encode } from '../src/core/bytes.ts';
-import { HeadMovedError, type Backend, type Change, type LocalFS, type RemoteTree, type StateStore, type SyncState } from '../src/storage/types.ts';
+import { utf8Decode, utf8Encode } from '../src/core/bytes.ts';
+import { hashForRemote } from '../src/storage/hash.ts';
+import { HeadMovedError, type Backend, type Change, type LocalFS, type OnFile, type RemoteTree, type StateStore, type SyncState } from '../src/storage/types.ts';
 import { Vault } from '../src/storage/vault.ts';
 
 export class MemFS implements LocalFS {
@@ -38,13 +39,23 @@ export class MemState implements StateStore {
 
 // A git-like remote: a file map plus a head counter.
 export class FakeRemote implements Backend {
+  id: string;
   label = 'fake';
+  // Upload file by file (like the cloud drives) and fail after this many.
+  failAfter: number | null = null;
   files = new Map<string, Uint8Array>();
   head = 1;
   commits: { message: string; paths: string[] }[] = [];
   // Called inside commit before the head check, to simulate a race.
   beforeCommit?: () => void;
   fetches = 0;
+
+  constructor(id = 'github:fake/one@main') {
+    this.id = id;
+  }
+  private hash(d: Uint8Array) {
+    return hashForRemote(this.id)(d);
+  }
 
   set(path: string, text: string) {
     this.files.set(path, utf8Encode(text));
@@ -61,26 +72,29 @@ export class FakeRemote implements Backend {
 
   async fetchTree(): Promise<RemoteTree> {
     const files = new Map<string, string>();
-    for (const [p, d] of this.files) files.set(p, gitBlobSha(d));
+    for (const [p, d] of this.files) files.set(p, this.hash(d));
     return { head: String(this.head), tree: String(this.head), files };
   }
   async fetchFile(path: string, hash: string) {
     this.fetches++;
     const d = this.files.get(path);
-    if (!d || gitBlobSha(d) !== hash) throw new Error(`fake: no blob ${hash} at ${path}`);
+    if (!d || this.hash(d) !== hash) throw new Error(`fake: no blob ${hash} at ${path}`);
     return d;
   }
-  async commit(base: RemoteTree, changes: Change[], message: string) {
+  async commit(base: RemoteTree, changes: Change[], message: string, onFile?: OnFile) {
     this.beforeCommit?.();
     this.beforeCommit = undefined;
     if (base.head !== String(this.head)) throw new HeadMovedError();
     const hashes = new Map<string, string>();
+    let n = 0;
     for (const c of changes) {
+      if (this.failAfter !== null && n++ >= this.failAfter) throw new Error('connection lost');
       if (c.data === null) this.files.delete(c.path);
       else {
         this.files.set(c.path, c.data);
-        hashes.set(c.path, gitBlobSha(c.data));
+        hashes.set(c.path, this.hash(c.data));
       }
+      if (this.failAfter !== null) onFile?.(c.path, hashes.get(c.path) ?? null);
     }
     this.head++;
     this.commits.push({ message, paths: changes.map((c) => c.path) });

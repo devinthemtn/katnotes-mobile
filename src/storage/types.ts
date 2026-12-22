@@ -1,7 +1,6 @@
 // Storage contracts. The app only ever reads and writes the local mirror
-// (LocalFS); a Backend is where the notes folder really lives (the GitHub
-// repo now, a local SAF folder or Google Drive later), and sync.ts moves
-// changes between the two.
+// (LocalFS); a Backend is where the notes folder really lives (a GitHub
+// repo, OneDrive or Google Drive), and sync.ts moves changes between the two.
 
 // Files of the local mirror, by vault-relative path ("pages/x.md").
 export interface LocalFS {
@@ -24,13 +23,22 @@ export type RemoteTree = {
 
 export type Change = { path: string; data: Uint8Array | null }; // null deletes the file
 
+// Told about each file as soon as the remote has it (hash null: deleted).
+export type OnFile = (path: string, hash: string | null) => void;
+
 export interface Backend {
+  // Which remote this is ("github:owner/repo@branch", "onedrive:<folder id>").
+  // The sync state only means something for the remote it was made with, and
+  // hash.ts picks the content hash by the part before the colon.
+  readonly id: string;
   readonly label: string;
   fetchTree(): Promise<RemoteTree>;
   fetchFile(path: string, hash: string): Promise<Uint8Array>;
-  // Write all changes as one revision on top of base.head. Throws
-  // HeadMovedError when the remote moved since base was fetched.
-  commit(base: RemoteTree, changes: Change[], message: string): Promise<{ head: string; hashes: Map<string, string> }>;
+  // Write all changes on top of base. Throws HeadMovedError when the remote
+  // moved since base was fetched. A backend that can't write everything as one
+  // revision calls onFile after each file, so that a sync that stops halfway
+  // remembers what already went up.
+  commit(base: RemoteTree, changes: Change[], message: string, onFile?: OnFile): Promise<{ head: string; hashes: Map<string, string> }>;
 }
 
 export class HeadMovedError extends Error {
@@ -49,6 +57,7 @@ export type FileState = {
 export type Conflict = { path: string; copy: string; at: string };
 
 export type SyncState = {
+  remote?: string; // id of the Backend the hashes below came from
   files: Record<string, FileState>;
   head: string | null;
   lastSync: string | null;

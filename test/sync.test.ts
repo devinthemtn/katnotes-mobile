@@ -166,3 +166,76 @@ test('assets: slugified names, -2 on clash, same bytes reused', async () => {
   assert.match(await v.saveAsset('', Uint8Array.from([0xff, 0xd8, 0xff, 0])), /^assets\/pasted-\d{8}-\d{6}\.jpg$/);
   await assert.rejects(v.saveAsset('notes.txt', png), /not supported/);
 });
+
+for (const id of ['github:other/repo@main', 'onedrive:f1', 'googledrive:f1']) {
+  test(`switching to ${id}: nothing is deleted, same files settle, others conflict or go up`, async () => {
+    const { v, fs, remote } = await cloned();
+    const next = new FakeRemote(id);
+    next.files.set('pages/a.md', remote.files.get('pages/a.md')!); // same
+    next.set('pages/b.md', note('B', 'another bravo\n')); // different
+    next.set('pages/z.md', note('Z', 'only there\n'));
+    const r = await syncVault(v, next, { now: NOW });
+    assert.equal(r.deleted, 0);
+    assert.deepEqual(r.conflicts, ['pages/b-conflict-20261203-201530.md']);
+    assert.match(fs.text('pages/b.md')!, /another bravo/);
+    assert.match(next.text('pages/b-conflict-20261203-201530.md')!, /bravo/);
+    assert.ok(next.text('journal/2026-11-20.md') && next.text('assets/pic.png'));
+    assert.ok(fs.text('pages/z.md'));
+    assert.equal(v.state.remote, id);
+    const again = await syncVault(v, next, { now: NOW });
+    assert.deepEqual(again, { downloaded: 0, deleted: 0, uploaded: 0, conflicts: [] });
+  });
+}
+
+test('switching remotes forgets a pending delete instead of repeating it there', async () => {
+  const { v, remote } = await cloned();
+  await v.remove('page', 'a');
+  const next = new FakeRemote('onedrive:f1');
+  next.files.set('pages/a.md', remote.files.get('pages/a.md')!);
+  await syncVault(v, next, { now: NOW });
+  assert.ok(next.text('pages/a.md'));
+  assert.equal(v.get('page', 'a')?.title, 'A');
+});
+
+test('state from before remotes had ids: kept for GitHub, not for another service', async () => {
+  const one = await cloned();
+  delete one.v.state.remote;
+  one.remote.del('pages/a.md');
+  assert.equal((await syncVault(one.v, one.remote, { now: NOW })).deleted, 1);
+
+  const two = await cloned();
+  delete two.v.state.remote;
+  const drive = new FakeRemote('googledrive:f1');
+  const r = await syncVault(two.v, drive, { now: NOW });
+  assert.equal(r.deleted, 0);
+  assert.equal(r.uploaded, 4);
+});
+
+test('an upload that stops halfway keeps what went up, with no false conflict', async () => {
+  const { v } = await newVault();
+  const remote = new FakeRemote('onedrive:f1');
+  await v.createPage('One');
+  await v.createPage('Two');
+  await v.createPage('Three');
+  remote.failAfter = 1;
+  await assert.rejects(syncVault(v, remote, { now: NOW }), /connection lost/);
+  assert.equal(v.dirtyCount, 2);
+  const one = (await v.load('page', 'one'))!; // already up; edit it before the next try
+  one.body += 'more\n';
+  await v.save(one);
+  remote.failAfter = 99;
+  const r = await syncVault(v, remote, { now: NOW });
+  assert.deepEqual(r.conflicts, []);
+  assert.equal(r.uploaded, 3);
+  assert.match(remote.text('pages/one.md')!, /more/);
+});
+
+test('a remote that lost every note stops the sync instead of emptying the phone', async () => {
+  const remote = new FakeRemote();
+  for (const p of ['a', 'b', 'c', 'd', 'e']) remote.set(`pages/${p}.md`, note(p, 'x\n'));
+  const { v } = await newVault();
+  await syncVault(v, remote, { now: NOW });
+  remote.files.clear();
+  await assert.rejects(syncVault(v, remote, { now: NOW }), /no notes any more/);
+  assert.equal(v.notes().length, 5);
+});

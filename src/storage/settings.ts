@@ -1,20 +1,28 @@
 // App settings: which remote to sync with, and the journal options the
 // desktop keeps in config.toml (which doesn't live in the notes folder).
-// The GitHub token goes to SecureStore (Android Keystore), the rest to a
+// The GitHub token and the cloud sign-ins go to SecureStore (Android Keystore), the rest to a
 // JSON file.
 import { File, Paths } from 'expo-file-system';
 import * as SecureStore from 'expo-secure-store';
+import type { CloudKind, RefreshStore } from './oauth.ts';
 import { DEFAULT_JOURNAL, type JournalSettings } from '../core/note.ts';
+
+// A cloud drive the user signed in to (account is empty when signed out).
+export type CloudSettings = { clientId: string; account: string };
 
 export type Settings = {
   backend: 'none' | 'github';
   github: { owner: string; repo: string; branch: string };
+  onedrive: CloudSettings;
+  googledrive: CloudSettings;
   journal: JournalSettings;
 };
 
 export const DEFAULT_SETTINGS: Settings = {
   backend: 'none',
   github: { owner: '', repo: '', branch: 'main' },
+  onedrive: { clientId: '', account: '' },
+  googledrive: { clientId: '', account: '' },
   journal: DEFAULT_JOURNAL,
 };
 
@@ -30,6 +38,8 @@ export async function loadSettings(): Promise<Settings> {
       ...DEFAULT_SETTINGS,
       ...s,
       github: { ...DEFAULT_SETTINGS.github, ...s.github },
+      onedrive: { ...DEFAULT_SETTINGS.onedrive, ...s.onedrive },
+      googledrive: { ...DEFAULT_SETTINGS.googledrive, ...s.googledrive },
       journal: { ...DEFAULT_SETTINGS.journal, ...s.journal },
     };
   } catch {
@@ -45,3 +55,19 @@ export async function saveSettings(s: Settings) {
 
 export const loadToken = () => SecureStore.getItemAsync(TOKEN_KEY);
 export const saveToken = (t: string) => (t ? SecureStore.setItemAsync(TOKEN_KEY, t) : SecureStore.deleteItemAsync(TOKEN_KEY));
+
+export const cloudTokenStore = (kind: CloudKind): RefreshStore & { clear(): Promise<void> } => {
+  const key = `${kind}-refresh-token`;
+  return {
+    load: () => SecureStore.getItemAsync(key),
+    save: (t) => SecureStore.setItemAsync(key, t),
+    clear: () => SecureStore.deleteItemAsync(key),
+  };
+};
+
+// Google's "Desktop app" clients come with a secret. It isn't really one, but
+// Google may ask for it.
+const secretKey = (kind: CloudKind) => `${kind}-client-secret`;
+export const loadClientSecret = (kind: CloudKind) => SecureStore.getItemAsync(secretKey(kind));
+export const saveClientSecret = (kind: CloudKind, s: string) =>
+  s ? SecureStore.setItemAsync(secretKey(kind), s) : SecureStore.deleteItemAsync(secretKey(kind));

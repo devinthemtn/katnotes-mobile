@@ -127,3 +127,26 @@ export function gitBlobSha(data: Uint8Array): string {
   all.set(data, head.length);
   return sha1Hex(all);
 }
+
+// OneDrive's QuickXorHash (the one hash Microsoft guarantees for every
+// account type), in base64 as the API returns it: a 160-bit block into which
+// each byte is XORed 11 bits further along, wrapping around, with the length
+// XORed into the last 8 bytes.
+export function quickXorHash(data: Uint8Array): string {
+  const h = new Uint8Array(20);
+  let bit = 0;
+  for (let i = 0; i < data.length; i++) {
+    const at = bit >> 3;
+    const v = data[i] << (bit & 7);
+    h[at] ^= v & 255;
+    h[at === 19 ? 0 : at + 1] ^= v >> 8;
+    bit += 11;
+    if (bit >= 160) bit -= 160;
+  }
+  let len = data.length;
+  for (let i = 12; i < 20 && len > 0; i++) {
+    h[i] ^= len & 255;
+    len = Math.floor(len / 256);
+  }
+  return toBase64(h);
+}
