@@ -1,3 +1,4 @@
 * New: sync with OneDrive or Google Drive. Sign in and choose your notes folder
+* New: share a note with another app as a Markdown file or PDF
 * Switching to another repository or service no longer deletes notes from the phone
 * A sync that is interrupted no longer causes false conflicts

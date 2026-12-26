@@ -12,6 +12,7 @@ import { keepAsConflict } from '@/storage/sync';
 import { afterNewline, cycleHeading, insertAt, insertBlock, insertLink, linkContext, toggleTaskLine, wrap, type Edit, type Sel } from '@/ui/editorOps';
 import type { PreviewMessage } from '@/render/render';
 import { Preview } from '@/ui/Preview';
+import { shareNote, type ShareFormat } from '@/ui/shareNote';
 import { useTheme } from '@/ui/theme';
 import { useVault } from '@/ui/VaultContext';
 
@@ -30,6 +31,7 @@ export default function NoteScreen() {
   const [tags, setTags] = useState('');
   const [pinned, setPinned] = useState(false);
   const [mode, setMode] = useState<'preview' | 'edit'>('preview');
+  const [sharing, setSharing] = useState(false);
   const [sel, setSel] = useState<Sel>({ start: 0, end: 0 });
   const [forcedSel, setForcedSel] = useState<Sel | undefined>(undefined);
 
@@ -248,6 +250,25 @@ export default function NoteScreen() {
     }
   };
 
+  const share = async (format: ShareFormat) => {
+    setSharing(true);
+    try {
+      await save();
+      if (saving.current) await saving.current; // one that was already under way
+      await shareNote(vault, kind, id, format);
+    } catch (e) {
+      Alert.alert("Couldn't share the note", e instanceof Error ? e.message : String(e));
+    }
+    setSharing(false);
+  };
+
+  const chooseShare = () =>
+    Alert.alert('Share as', undefined, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Markdown file', onPress: () => void share('markdown') },
+      { text: 'PDF', onPress: () => void share('pdf') },
+    ]);
+
   const confirmDelete = () =>
     Alert.alert('Delete note?', `${notePath(kind, id)} will be deleted here and, after sync, everywhere.`, [
       { text: 'Cancel', style: 'cancel' },
@@ -294,6 +315,13 @@ export default function NoteScreen() {
               >
                 <Text style={{ color: t.accent, fontSize: 16, fontWeight: '600' }}>{mode === 'edit' ? 'Done' : 'Edit'}</Text>
               </Pressable>
+              {sharing ? (
+                <ActivityIndicator size="small" color={t.accent} />
+              ) : (
+                <Pressable hitSlop={8} onPress={chooseShare} accessibilityRole="button" accessibilityLabel="Share">
+                  <Text style={{ color: t.accent, fontSize: 16 }}>📤</Text>
+                </Pressable>
+              )}
               <Pressable hitSlop={8} onPress={confirmDelete}>
                 <Text style={{ color: t.danger, fontSize: 16 }}>🗑</Text>
               </Pressable>

@@ -84,7 +84,7 @@ export const DARK: Palette = {
   highlight: '#e6edf3', highlightBg: '#5c4a00', codeBg: '#161b22',
 };
 
-function css(p: Palette, dark: boolean): string {
+export function css(p: Palette, dark: boolean): string {
   return `
 :root { --bg:${p.bg}; --text:${p.text}; --muted:${p.muted}; --border:${p.border}; --panel:${p.panel};
   --accent:${p.accent}; --accent-soft:${p.accentSoft}; --accent-text:${p.accentText}; --danger:${p.danger};
