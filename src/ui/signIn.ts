@@ -5,6 +5,10 @@ import * as WebBrowser from 'expo-web-browser';
 import { loopback } from '../../modules/loopback';
 import { accountName, codeFromRedirect, exchangeCode, startSignIn, TokenSource, type OAuthClient } from '../storage/oauth.ts';
 import { cloudTokenStore } from '../storage/settings.ts';
+import { disconnect } from './cloud.ts';
+
+// False in Expo Go, where the user has to paste the address.
+export const returnsByItself = !!loopback;
 
 const crypto = {
   randomBytes: (n: number) => Crypto.getRandomBytes(n),
@@ -25,6 +29,7 @@ export type SignIn = {
 };
 
 export async function signIn(client: OAuthClient): Promise<SignIn> {
+  disconnect(client.kind);
   let port = PASTE_PORT;
   let caught: Promise<string> | null = null;
   if (loopback) {

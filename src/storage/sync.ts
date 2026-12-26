@@ -19,6 +19,7 @@
 import { utf8Decode, utf8Encode } from '../core/bytes.ts';
 import { notePath, parseNote, pathToNote, saveNote } from '../core/note.ts';
 import { hashForRemote } from './hash.ts';
+import { pool } from './pool.ts';
 import { HeadMovedError, type Backend, type Change, type RemoteTree } from './types.ts';
 import { fileStamp, isSyncedPath, type Vault } from './vault.ts';
 
@@ -141,48 +142,46 @@ async function syncOnce(vault: Vault, backend: Backend, opts: SyncOptions, resul
   // Downloads, a few at a time.
   let done = 0;
   const total = downloads.length + conflicts.length;
-  const pool = opts.concurrency ?? 6;
-  const queue = [...downloads];
   const changed: string[] = [];
-  const worker = async () => {
-    for (let d = queue.shift(); d; d = queue.shift()) {
+  try {
+    await pool(downloads, opts.concurrency ?? 6, async (d) => {
       const data = await backend.fetchFile(d.path, d.hash);
       // An edit made while this was downloading wins; the next sync sorts it out.
-      if ((st.files[d.path]?.rev ?? 0) !== d.rev) continue;
+      if ((st.files[d.path]?.rev ?? 0) !== d.rev) return;
       await fs.write(d.path, data);
       st.files[d.path] = { base: d.hash, dirty: false, rev: d.rev };
       changed.push(d.path);
       result.downloaded++;
       progress(`Downloading ${++done}/${total}`);
+    });
+
+    for (const d of localDeletes) {
+      if ((st.files[d.path]?.rev ?? 0) !== d.rev) continue;
+      await fs.remove(d.path);
+      delete st.files[d.path];
+      changed.push(d.path);
+      result.deleted++;
     }
-  };
-  await Promise.all(Array.from({ length: Math.min(pool, queue.length) }, worker));
 
-  for (const d of localDeletes) {
-    if ((st.files[d.path]?.rev ?? 0) !== d.rev) continue;
-    await fs.remove(d.path);
-    delete st.files[d.path];
-    changed.push(d.path);
-    result.deleted++;
+    for (const c of conflicts) {
+      const mine = await fs.read(c.path);
+      const theirs = await backend.fetchFile(c.path, c.hash);
+      if ((st.files[c.path]?.rev ?? 0) !== c.rev || mine === null) continue;
+      const at = now();
+      const copy = await conflictCopy(vault, c.path, mine, at);
+      await fs.write(c.path, theirs);
+      st.files[c.path] = { base: c.hash, dirty: false, rev: c.rev };
+      st.conflicts.push({ path: c.path, copy, at: at.toISOString() });
+      changed.push(c.path, copy);
+      result.conflicts.push(copy);
+      result.downloaded++;
+      progress(`Downloading ${++done}/${total}`);
+    }
+  } finally {
+    // Also when it stopped halfway: what did arrive is on the phone now.
+    for (const p of changed) await vault.reindexPath(p, false);
+    if (changed.length) vault.emit();
   }
-
-  for (const c of conflicts) {
-    const mine = await fs.read(c.path);
-    const theirs = await backend.fetchFile(c.path, c.hash);
-    if ((st.files[c.path]?.rev ?? 0) !== c.rev || mine === null) continue;
-    const at = now();
-    const copy = await conflictCopy(vault, c.path, mine, at);
-    await fs.write(c.path, theirs);
-    st.files[c.path] = { base: c.hash, dirty: false, rev: c.rev };
-    st.conflicts.push({ path: c.path, copy, at: at.toISOString() });
-    changed.push(c.path, copy);
-    result.conflicts.push(copy);
-    result.downloaded++;
-    progress(`Downloading ${++done}/${total}`);
-  }
-
-  for (const p of changed) await vault.reindexPath(p, false);
-  if (changed.length) vault.emit();
   await vault.persist();
 
   // Upload everything still dirty.

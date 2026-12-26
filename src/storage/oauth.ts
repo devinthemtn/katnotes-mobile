@@ -1,6 +1,6 @@
 // Signing in to OneDrive and Google Drive: OAuth authorization code flow with
-// PKCE, redirecting to this phone's loopback address. The user registers the
-// app with Microsoft or Google and types in the client ID, so none is built in.
+// PKCE, redirecting to this phone's loopback address. clientIds.ts says which
+// app registration is used.
 import { toBase64, utf8Encode } from '../core/bytes.ts';
 
 export type CloudKind = 'onedrive' | 'googledrive';
@@ -128,7 +128,7 @@ async function requestTokens(client: OAuthClient, params: Record<string, string>
   }
   if (!res.ok || !r.access_token) {
     if (r.error === 'invalid_grant') {
-      throw new OAuthError(`The ${p.name} sign-in has expired or was withdrawn. Sign in again in Settings.`, true);
+      throw new OAuthError(`The ${p.name} sign-in has expired or was withdrawn. Sign out and in again in Settings.`, true);
     }
     throw new OAuthError(`${p.name} sign-in failed: ${r.error_description || r.error || `error ${res.status}`}`);
   }
@@ -169,18 +169,25 @@ const EARLY = 2 * 60_000; // renew this long before the token runs out
 // one at the same time share a single refresh: Microsoft replaces the refresh
 // token on every use.
 export class TokenSource {
-  private client: OAuthClient;
+  private client: () => Promise<OAuthClient>;
   private store: RefreshStore;
   private fetch: Fetch;
   private now: () => number;
   private current: Tokens | null = null;
   private refreshing: Promise<Tokens> | null = null;
+  private closed = false;
 
-  constructor(client: OAuthClient, store: RefreshStore, fetchImpl: Fetch = fetch, now: () => number = Date.now) {
-    this.client = client;
+  constructor(client: OAuthClient | (() => Promise<OAuthClient>), store: RefreshStore, fetchImpl: Fetch = fetch, now: () => number = Date.now) {
+    this.client = typeof client === 'function' ? client : async () => client;
     this.store = store;
     this.fetch = fetchImpl;
     this.now = now;
+  }
+
+  // Signed out: a refresh still under way must not store its token again.
+  close() {
+    this.closed = true;
+    this.current = null;
   }
 
   // Pass the token the server just rejected to get another one.
@@ -194,15 +201,16 @@ export class TokenSource {
   }
 
   private async refresh(): Promise<Tokens> {
-    const saved = await this.store.load();
-    const p = PROVIDERS[this.client.kind];
-    if (!saved) throw new OAuthError(`Sign in to ${p.name} in Settings.`, true);
+    const [client, saved] = await Promise.all([this.client(), this.store.load()]);
+    const p = PROVIDERS[client.kind];
+    if (!saved || this.closed) throw new OAuthError(`Sign in to ${p.name} in Settings.`, true);
     const t = await requestTokens(
-      this.client,
+      client,
       { grant_type: 'refresh_token', refresh_token: saved, scope: p.scope },
       this.fetch,
       this.now,
     );
+    if (this.closed) throw new OAuthError(`Signed out of ${p.name}.`);
     // Before anything uses the new access token, so a crash can't lose it.
     if (t.refresh && t.refresh !== saved) await this.store.save(t.refresh);
     this.current = t;

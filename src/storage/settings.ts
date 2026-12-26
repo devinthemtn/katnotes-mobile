@@ -7,11 +7,14 @@ import * as SecureStore from 'expo-secure-store';
 import type { CloudKind, RefreshStore } from './oauth.ts';
 import { DEFAULT_JOURNAL, type JournalSettings } from '../core/note.ts';
 
-// A cloud drive the user signed in to (account is empty when signed out).
-export type CloudSettings = { clientId: string; account: string };
+// A cloud drive the user signed in to. account is empty when signed out, and
+// folderId until a notes folder is chosen. clientId is the registration the
+// sign-in was made with, as its refresh token works with no other.
+export type CloudSettings = { clientId: string; account: string; folderId: string; folderName: string };
+const NO_CLOUD: CloudSettings = { clientId: '', account: '', folderId: '', folderName: '' };
 
 export type Settings = {
-  backend: 'none' | 'github';
+  backend: 'none' | 'github' | CloudKind;
   github: { owner: string; repo: string; branch: string };
   onedrive: CloudSettings;
   googledrive: CloudSettings;
@@ -21,8 +24,8 @@ export type Settings = {
 export const DEFAULT_SETTINGS: Settings = {
   backend: 'none',
   github: { owner: '', repo: '', branch: 'main' },
-  onedrive: { clientId: '', account: '' },
-  googledrive: { clientId: '', account: '' },
+  onedrive: NO_CLOUD,
+  googledrive: NO_CLOUD,
   journal: DEFAULT_JOURNAL,
 };
 

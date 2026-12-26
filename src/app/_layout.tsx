@@ -13,6 +13,7 @@ export default function RootLayout() {
           <Stack.Screen name="index" options={{ title: 'KatNotes' }} />
           <Stack.Screen name="note/[kind]/[id]" options={{ title: '' }} />
           <Stack.Screen name="settings" options={{ title: 'Settings' }} />
+          <Stack.Screen name="cloud-folder" options={{ title: 'Choose folder' }} />
           <Stack.Screen name="sync" options={{ title: 'Sync' }} />
         </Stack>
       </VaultProvider>

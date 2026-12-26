@@ -2,7 +2,7 @@
   "expo": {
     "name": "KatNotes",
     "slug": "katnotes-mobile",
-    "version": "1.0.1",
+    "version": "1.1.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "katnotes",
@@ -17,7 +17,7 @@
       "predictiveBackGestureEnabled": false,
       "package": "com.devinthemtn.katnotes",
       "softwareKeyboardLayoutMode": "resize",
-      "versionCode": 3,
+      "versionCode": 4,
       "blockedPermissions": [
         "android.permission.SYSTEM_ALERT_WINDOW"
       ]

@@ -35,7 +35,7 @@ export class GitHubBackend implements Backend {
     this.cfg = cfg;
     this.fetch = fetchImpl;
     this.id = `github:${cfg.owner}/${cfg.repo}@${cfg.branch}`;
-    this.label = `${cfg.owner}/${cfg.repo} (${cfg.branch})`;
+    this.label = `GitHub: ${cfg.owner}/${cfg.repo} (${cfg.branch})`;
   }
 
   private repoPath(p: string) {

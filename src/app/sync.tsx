@@ -14,7 +14,7 @@ export default function SyncScreen() {
   // The vault is mutated in place, so React Compiler would cache reads from it
   // forever (it drops the `version` dependency). Re-render normally instead.
   const t = useTheme();
-  const { vault, status, sync, canSync, settings, version } = useVault();
+  const { vault, status, sync, canSync, remote, version } = useVault();
   const [busy, setBusy] = useState(false);
   void version;
 
@@ -39,7 +39,7 @@ export default function SyncScreen() {
   return (
     <ScrollView style={{ backgroundColor: t.bg }} contentContainerStyle={styles.page}>
       <Text style={{ color: t.muted }}>
-        {canSync ? `GitHub: ${settings.github.owner}/${settings.github.repo} (${settings.github.branch})` : 'Not connected. Set up GitHub in Settings.'}
+        {canSync ? remote : 'Not connected. Choose where to sync in Settings.'}
       </Text>
       <Text style={{ color: status.error ? t.danger : t.text, marginTop: 8 }}>{status.error ?? (status.message || 'Idle')}</Text>
       {vault.state.lastSync && <Text style={{ color: t.muted }}>Last completed: {new Date(vault.state.lastSync).toLocaleString()}</Text>}

@@ -94,3 +94,13 @@ test('an expired sign-in asks to sign in again, other failures do not', async ()
   await assert.rejects(src.access(), again(false));
   await assert.rejects(new TokenSource(ms, memStore(null), fetchImpl).access(), again(true));
 });
+
+test('signing out during a refresh does not bring the sign-in back', async () => {
+  const { fetchImpl } = endpoint([200, { access_token: 'a', refresh_token: 'new' }]);
+  const store = memStore('r');
+  const src = new TokenSource(ms, store, fetchImpl);
+  const p = src.access();
+  src.close();
+  await assert.rejects(p, /Signed out|Sign in/);
+  assert.deepEqual(store.saves, []);
+});

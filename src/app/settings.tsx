@@ -1,5 +1,5 @@
-// Connect the GitHub repo the desktop syncs to or sign in to a cloud drive, and the journal options
-// that match the desktop's config.toml.
+// Where to sync: the desktop's GitHub repo or a cloud drive. Also the journal
+// options that match the desktop's config.toml.
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -26,7 +26,7 @@ export default function SettingsScreen() {
   const t = useTheme();
   const { settings, hasToken, updateSettings, resetLocal, vault, sync } = useVault();
   const g = settings.github;
-  const [service, setService] = useState<Service>('github');
+  const [service, setService] = useState<Service>(settings.backend === 'none' ? 'github' : settings.backend);
   const [repo, setRepo] = useState(g.owner && g.repo ? `${g.owner}/${g.repo}` : '');
   const [branch, setBranch] = useState(g.branch || 'main');
   const [token, setToken] = useState('');
@@ -35,28 +35,43 @@ export default function SettingsScreen() {
   const [checking, setChecking] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; msg: string } | null>(null);
 
-  const build = (): Settings | null => {
+  const active = SERVICES.find((s) => s.id === settings.backend);
+
+  // What the form changes: always the journal, and GitHub when it is shown.
+  const build = (): Partial<Settings> | null => {
+    const journal = { dateFormat: dateFormat.trim() || '2006-01-02', template };
+    if (service !== 'github') return { journal };
     const r = parseRepo(repo);
     if (repo.trim() && !r) {
       setResult({ ok: false, msg: 'Repository should look like owner/name.' });
       return null;
     }
     return {
-      ...settings,
-      backend: r ? 'github' : 'none',
+      backend: r ? 'github' : settings.backend === 'github' ? 'none' : settings.backend,
       github: { owner: r?.owner ?? '', repo: r?.repo ?? '', branch: branch.trim() || 'main' },
-      journal: { dateFormat: dateFormat.trim() || '2006-01-02', template },
+      journal,
     };
   };
 
-  const saveAll = async () => {
+  const saveAll = () => {
     const s = build();
     if (!s) return;
+    if (s.backend !== 'github' || !active || active.id === 'github') {
+      void save(s);
+      return;
+    }
+    Alert.alert(`Sync with GitHub instead of ${active.label}?`, 'The notes on this phone are merged with the ones in the repository.', [
+      { text: `Keep ${active.label}`, onPress: () => void save({ ...s, backend: active.id }) },
+      { text: 'Use GitHub', onPress: () => void save(s) },
+    ]);
+  };
+
+  const save = async (s: Partial<Settings>) => {
     if (s.backend === 'github' && !token && !hasToken) {
       setResult({ ok: false, msg: 'Add a token to sync with GitHub.' });
       return;
     }
-    if (s.backend === 'github' && token) {
+    if (s.backend === 'github' && s.github && token) {
       setChecking(true);
       try {
         const info = await new GitHubBackend({ ...s.github, token }).check();
@@ -118,6 +133,7 @@ export default function SettingsScreen() {
             style={[styles.tab, { borderColor: service === s.id ? t.accent : t.border, backgroundColor: t.panel }]}
           >
             <Text style={{ color: service === s.id ? t.accent : t.muted, fontWeight: '600' }}>{s.label}</Text>
+            {settings.backend === s.id && <Text style={{ color: t.muted, fontSize: 11 }}>in use</Text>}
           </Pressable>
         ))}
       </View>
@@ -149,7 +165,7 @@ export default function SettingsScreen() {
       <TextInput value={template} onChangeText={setTemplate} multiline placeholder={'# {{.Date}}\n\n'} placeholderTextColor={t.muted} style={[...input, { minHeight: 80, textAlignVertical: 'top' }]} />
 
       {result && <Text style={{ color: result.ok ? t.accent : t.danger, marginTop: 12 }}>{result.msg}</Text>}
-      <Pressable onPress={() => void saveAll()} disabled={checking} style={[styles.primary, { backgroundColor: t.accent }]}>
+      <Pressable onPress={saveAll} disabled={checking} style={[styles.primary, { backgroundColor: t.accent }]}>
         {checking ? <ActivityIndicator color={t.accentText} /> : <Text style={{ color: t.accentText, fontWeight: '600', fontSize: 16 }}>Save</Text>}
       </Pressable>
 

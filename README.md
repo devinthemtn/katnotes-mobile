@@ -1,8 +1,8 @@
 # KatNotes mobile
 
 An Android companion to [katnotes](https://github.com/devinthemtn/katnotes) (the Go CLI/TUI/GUI). It reads
-and writes the same Markdown notes, the same way, and syncs through the GitHub
-repo that `katnotes sync` already pushes to.
+and writes the same Markdown notes, the same way, and syncs through a
+OneDrive or Google Drive folder, or the GitHub repo that `katnotes sync` pushes to.
 
 - **Pages and journal:** `pages/<slug>.md` and `journal/YYYY-MM-DD.md`, with a
   **Today** button that creates the entry from the journal template.
@@ -70,60 +70,68 @@ The token is kept in the Android Keystore through `expo-secure-store`.
 On the desktop, keep using `katnotes sync` (`git pull --rebase` + push). The
 phone's commits are named `katnotes-mobile sync <date time>`.
 
-## Sign in to OneDrive or Google Drive
+## Sync with OneDrive or Google Drive
 
-> Work in progress: signing in works through the steps below, but choosing a
-> folder and syncing with it are not built yet.
+On the computer:
 
-You use an app registration of your own, so there is no shared KatNotes ID.
-Enter its client ID under ⚙ → **OneDrive** or **Google Drive**. The browser
-hands the sign-in back through a page on the phone itself (`127.0.0.1`), which
-needs an APK build. In Expo Go the browser ends on a page that can't be
-reached; copy its address into the app instead.
+1. Install the OneDrive or Google Drive app, if it isn't there yet.
+2. Move your notes folder into the folder it syncs, and point `notes_dir` in
+   the desktop's `config.toml` at the new place.
 
-**OneDrive**, in the [Microsoft Entra admin center](https://entra.microsoft.com)
-under *App registrations → New registration*:
+On the phone:
 
-1. Supported accounts: any organization **and personal Microsoft accounts**.
-2. Redirect URI: *Public client/native (mobile & desktop)*, `http://localhost`.
-3. Copy the *Application (client) ID*. No secret is needed.
+1. Open ⚙ → **OneDrive** or **Google Drive** → **Sign in**.
+2. Open the notes folder (the one with `pages` and `journal` in it) and tap
+   **Use**. If you are new to KatNotes, tap **Create a KatNotes folder**.
 
-Microsoft's guide lists an Azure account with a subscription and a tenant as
-prerequisites for registering an app.
+Good to know:
 
-**Google Drive**, in the [Google Cloud console](https://console.cloud.google.com):
+- Don't keep a `.git` folder inside a synced folder: the sync app can damage
+  it. Use either `katnotes sync` with GitHub or a cloud drive, not both.
+- Google hasn't reviewed KatNotes yet, so it may warn that the app is
+  unverified, and only 100 people can sign in until it has.
+- KatNotes asks for access to all your Drive files, because the narrower
+  permission hides files the computer uploads. It lists folders so you can
+  choose one, and then reads and writes only `pages`, `journal` and `assets`
+  in the folder you chose.
+- In Expo Go the browser ends on a page that can't be reached. Copy its
+  address into the app to finish signing in.
 
-1. Create a project and enable the **Google Drive API** in it.
-2. Set up the OAuth consent screen. Publish it (*In production*) or use the
-   Personal mode: while it is in *Testing*, sign-ins stop working after 7 days.
-3. Create an OAuth client of type **Desktop app**, not Android. Copy its
-   client ID and client secret.
-
-The app asks for access to all your Drive files, because the narrower
-permission would hide notes the computer uploads. Google may warn that the app
-is unverified; it is your own registration.
+The sign-in is kept in the Android Keystore through `expo-secure-store`. The
+app registrations behind it are described in
+[docs/registering.md](docs/registering.md).
 
 ## How sync works
 
 `src/storage/sync.ts` does a three-way comparison per file. It compares:
 
-- the file's git blob sha at the last sync;
+- the file's content hash at the last sync (git's, SHA-1 for Google Drive,
+  QuickXorHash for OneDrive);
 - whether the phone changed the file since then;
-- the remote sha now.
+- the remote hash now.
 
 Only `pages/*.md`, `journal/<date>.md` and `assets/*` are synced. Every other
-file in the repo is left alone.
+file in the repo or folder is left alone.
 
 | phone | remote | result |
 |---|---|---|
 | unchanged | changed | download (or delete) |
-| changed | unchanged | upload (all uploads go up as **one commit**) |
+| changed | unchanged | upload (on GitHub, as **one commit**) |
 | changed | changed, same content | nothing |
 | changed | changed | **conflict**: the remote version takes the file's place; the phone's version is saved as `pages/<id>-conflict-<time>.md` and listed under **Sync**, with *Use mine*, *Use theirs* and *Keep both* |
 | deleted | changed | the remote version comes back |
 
 If someone pushes while the phone is committing, the ref update fails as "not
-a fast-forward" and the sync runs again.
+a fast-forward" and the sync runs again. On the cloud drives files go up one
+by one, and each is checked first: OneDrive refuses to replace a file that
+changed since it was listed. Google Drive has no such check, so the app looks
+at the file again right before writing. An edit that lands in that moment is
+overwritten; Drive keeps it as an older version of the file.
+
+When you switch to another service, folder or repo, nothing is deleted. Files
+that are the same on both sides settle, files that differ become conflicts, and
+the rest is copied across. If the remote suddenly has no notes at all, sync
+stops instead of emptying the phone.
 
 Sync runs at these times:
 
@@ -172,16 +180,18 @@ src/app/            screens (expo-router): list, note/[kind]/[id], settings, syn
 src/core/           pure TS ports of katnotes' notes package, plus byte helpers
 src/katnotes/       files copied unchanged from katnotes-gui/frontend/src (see its README)
 src/render/         Markdown → HTML preview page (CSP-locked WebView)
-src/storage/        Vault (local mirror + index), sync engine, GitHub backend, expo FS
+src/storage/        Vault (local mirror + index), sync engine, expo FS,
+                    GitHub, OneDrive and Google Drive backends, sign-in
+modules/loopback/   Kotlin: catches the redirect at the end of a sign-in
 src/ui/             context, editor operations, preview component, theme
-test/               golden, sync, GitHub API, render and editor tests
+test/               golden, sync, GitHub and cloud API, sign-in, render and editor tests
 ```
 
 ## Not yet
 
 - **Other backends:** a local folder through Storage Access Framework (for
-  Syncthing, FolderSync and the like) and Google Drive. Each one is a new
-  `Backend` in `src/storage/`.
+  Syncthing, FolderSync and the like). It would be a new `Backend` in
+  `src/storage/`.
 - **Renaming pages.** The desktop rewrites links in other notes when a page
   is renamed; this app doesn't do that yet.
 - **Custom callouts.** Types from the desktop's `config.toml` aren't read,

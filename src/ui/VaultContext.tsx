@@ -6,6 +6,7 @@ import { ExpoFS, JsonStateStore } from '../storage/expoFs.ts';
 import { GitHubBackend } from '../storage/github.ts';
 import { DEFAULT_SETTINGS, loadSettings, loadToken, saveSettings, saveToken, type Settings } from '../storage/settings.ts';
 import { syncVault, type SyncResult } from '../storage/sync.ts';
+import { cloudBackend } from './cloud.ts';
 import type { Backend } from '../storage/types.ts';
 import { Vault } from '../storage/vault.ts';
 
@@ -25,8 +26,9 @@ type Ctx = {
   hasToken: boolean;
   status: SyncStatus;
   canSync: boolean;
+  remote: string; // what sync talks to, for display
   sync: () => Promise<void>;
-  updateSettings: (s: Settings, token?: string) => Promise<void>;
+  updateSettings: (changes: Partial<Settings>, token?: string) => Promise<void>;
   resetLocal: () => Promise<void>;
 };
 
@@ -50,10 +52,19 @@ export function VaultProvider({ children }: { children: ReactNode }) {
   const editTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const backend = useMemo<Backend | null>(() => {
+    if (settings.backend === 'onedrive' || settings.backend === 'googledrive') {
+      return cloudBackend(settings.backend, settings[settings.backend]);
+    }
     const g = settings.github;
     if (settings.backend !== 'github' || !token || !g.owner || !g.repo) return null;
     return new GitHubBackend({ ...g, token });
   }, [settings, token]);
+  // A running sync looks here before each pass, and so moves on to a remote
+  // chosen in the meantime.
+  const latest = useRef<{ backend: Backend | null; settings: Settings }>({ backend: null, settings: DEFAULT_SETTINGS });
+  useEffect(() => {
+    latest.current.backend = backend;
+  }, [backend]);
 
   // Open the vault and load settings.
   useEffect(() => {
@@ -63,6 +74,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
       vault.journal = s.journal;
       await vault.open();
       if (cancelled) return;
+      latest.current.settings = s;
       setSettings(s);
       setToken(t);
       setReady(true);
@@ -85,7 +97,9 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     try {
       do {
         again.current = false;
-        const r = await syncVault(vault, backend, {
+        const to = latest.current.backend;
+        if (!to) break;
+        const r = await syncVault(vault, to, {
           onProgress: (message) => setStatus((s) => ({ ...s, message })),
         });
         setStatus({ running: true, error: null, last: r, message: summary(r) });
@@ -119,7 +133,9 @@ export function VaultProvider({ children }: { children: ReactNode }) {
   }, [ready, backend, sync, vault]);
 
   const updateSettings = useCallback(
-    async (s: Settings, newToken?: string) => {
+    async (changes: Partial<Settings>, newToken?: string) => {
+      const s = { ...latest.current.settings, ...changes };
+      latest.current.settings = s;
       await saveSettings(s);
       if (newToken !== undefined) {
         await saveToken(newToken);
@@ -152,6 +168,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     hasToken: !!token,
     status,
     canSync: !!backend,
+    remote: backend?.label ?? '',
     sync,
     updateSettings,
     resetLocal,
