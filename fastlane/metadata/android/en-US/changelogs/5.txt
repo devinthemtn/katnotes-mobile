@@ -1,0 +1,1 @@
+* New: share a note with another app as a Markdown file or PDF

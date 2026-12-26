@@ -22,7 +22,7 @@ OneDrive or Google Drive folder, or the GitHub repo that `katnotes sync` pushes 
   - images from `assets/`.
 - **Images:** add from the photo library or the camera into `assets/`. Names
   are slugified like the desktop's, and identical files are reused.
-- **Share:** 📤 in a note sends it to another app, as the Markdown file or as a
+- **Share:** the share button in a note sends it to another app, as the Markdown file or as a
   PDF with its pictures.
 - **Offline first:** the phone keeps a full copy and syncs when it can.
 

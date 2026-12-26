@@ -2,6 +2,7 @@
 // formatting toolbar, the "[[" link picker and autosave.
 import * as ImagePicker from 'expo-image-picker';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { SymbolView } from 'expo-symbols';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, AppState, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { fromBase64, utf8Decode, utf8Encode } from '@/core/bytes';
@@ -316,14 +317,14 @@ export default function NoteScreen() {
                 <Text style={{ color: t.accent, fontSize: 16, fontWeight: '600' }}>{mode === 'edit' ? 'Done' : 'Edit'}</Text>
               </Pressable>
               {sharing ? (
-                <ActivityIndicator size="small" color={t.accent} />
+                <ActivityIndicator size={24} color={t.accent} />
               ) : (
                 <Pressable hitSlop={8} onPress={chooseShare} accessibilityRole="button" accessibilityLabel="Share">
-                  <Text style={{ color: t.accent, fontSize: 16 }}>📤</Text>
+                  <SymbolView name={{ android: 'share', web: 'share', ios: 'square.and.arrow.up' }} size={24} tintColor={t.accent} />
                 </Pressable>
               )}
-              <Pressable hitSlop={8} onPress={confirmDelete}>
-                <Text style={{ color: t.danger, fontSize: 16 }}>🗑</Text>
+              <Pressable hitSlop={8} onPress={confirmDelete} accessibilityRole="button" accessibilityLabel="Delete">
+                <SymbolView name={{ android: 'delete', web: 'delete', ios: 'trash' }} size={24} tintColor={t.danger} />
               </Pressable>
             </View>
           ),
